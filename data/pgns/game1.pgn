@@ -1,0 +1,22 @@
+[Event "casual correspondence game"]
+[Site "https://lichess.org/game/v8mMpqvt"]
+[Date "2026.10.29"]
+[Round "-"]
+[White "Anonymous"]
+[Black "lichess AI level 4"]
+[Result "1-0"]
+[GameId "v8mMpqvt"]
+[UTCDate "2026.10.29"]
+[UTCTime "17:15:49"]
+[WhiteElo "?"]
+[BlackElo "?"]
+[Variant "Standard"]
+[TimeControl "-"]
+[ECO "C22"]
+[Opening "Center Game: Berger Variation"]
+[Termination "Normal"]
+[Annotator "lichess.org"]
+
+1. e4 e5 2. d4 exd4 3. Qxd4 Nc6 4. Qe3 Nf6 { C22 Center Game: Berger Variation } 5. Nf3 Bb4+ 6. Nc3 Ng4 7. Qf4 Nf6 8. Bd2 d6 9. Bd3 Nh5 10. Qe3 Bc5 11. Qe2 Nf6 12. O-O a6 13. Bg5 h6 14. Bh4 O-O 15. Nd5 g5 16. Nxg5 Nd4 17. Qd1 Nxd5 18. exd5 Bd7 19. Bh7+ Kg7 20. Ne6+ Bxe6 21. Bxd8 Rfxd8 22. dxe6 Kxh7 23. exf7 Nxc2 24. Qxc2+ Kg7 25. Qf5 Ra7 26. Rae1 Rf8 27. Re6 Rxf7 28. Qg6+ Kf8 29. Qxh6+ Rg7 30. Qh8+ Kf7 31. Qe8# { White wins by checkmate. } 1-0
+
+

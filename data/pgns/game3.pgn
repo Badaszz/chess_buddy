@@ -1,0 +1,22 @@
+[Event "casual correspondence game"]
+[Site "https://lichess.org/game/sHlg98vP"]
+[Date "2026.10.29"]
+[Round "-"]
+[White "badasz"]
+[Black "lichess AI level 8"]
+[Result "0-1"]
+[GameId "sHlg98vP"]
+[UTCDate "2026.10.29"]
+[UTCTime "17:42:22"]
+[WhiteElo "1500"]
+[BlackElo "?"]
+[Variant "Standard"]
+[TimeControl "-"]
+[ECO "B21"]
+[Opening "Sicilian Defense: Smith-Morra Gambit"]
+[Termination "Normal"]
+[Annotator "lichess.org"]
+
+1. e4 c5 2. d4 { B21 Sicilian Defense: Smith-Morra Gambit } cxd4 3. Qxd4 Nc6 4. Qe3 Nf6 5. Nc3 d5 6. exd5 Nxd5 7. Nxd5 Qxd5 8. Nf3 Bf5 9. Be2 e5 10. c4 Bb4+ 11. Bd2 Bxd2+ 12. Nxd2 Qxg2 13. Bf3 Qg6 14. O-O-O O-O 15. Rhg1 Qe6 16. Bd5 Nb4 17. Ne4 Qa6 18. a3 Nxd5 19. cxd5 Bg6 20. Kb1 f5 21. Nf6+ Qxf6 22. Ka1 Rfd8 23. Qb3 Qf7 24. Rd2 f4 25. Rgd1 Rac8 26. Qb5 a6 27. Qa5 Rd6 28. Qb4 Qd7 29. Qb3 e4 30. Qb4 e3 31. fxe3 fxe3 32. Rd4 e2 33. Re1 Rxd5 34. Rxd5 Qxd5 35. Qg4 Rc2 36. Qg1 Bf7 37. Kb1 Rc8 38. Ka1 Qa2# { Black wins by checkmate. } 0-1
+
+

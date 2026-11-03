@@ -123,7 +123,7 @@ async def build_facts(em: EngineManager, board: chess.Board, prev: chess.Board |
             "eval_before": eval_block(before["eval_cp"], before["mate_in"]),
         }
         if mover == user_color:      # the avatar only reacts to the player's own moves
-            mood = pick_mood(drop, wa - wb, was_best, board.is_checkmate())
+            mood = pick_mood(drop, wa - wb, board.is_checkmate())
 
     if whatif is not None:
         mover, san = board.turn, board.san(whatif)

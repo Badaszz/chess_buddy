@@ -1,0 +1,22 @@
+[Event "casual correspondence game"]
+[Site "https://lichess.org/game/OhMjdOe1"]
+[Date "2026.10.29"]
+[Round "-"]
+[White "lichess AI level 6"]
+[Black "badasz"]
+[Result "1-0"]
+[GameId "OhMjdOe1"]
+[UTCDate "2026.10.29"]
+[UTCTime "17:38:17"]
+[WhiteElo "?"]
+[BlackElo "1500"]
+[Variant "Standard"]
+[TimeControl "-"]
+[ECO "B01"]
+[Opening "Scandinavian Defense: Gubinsky-Melts Defense"]
+[Termination "Normal"]
+[Annotator "lichess.org"]
+
+1. e4 d5 2. exd5 Qxd5 3. Nc3 Qd6 { B01 Scandinavian Defense: Gubinsky-Melts Defense } 4. Nf3 e5 5. Bc4 Nc6 6. O-O f6 7. Re1 Be6 8. Nb5 Qe7 9. Bxe6 Qxe6 10. Nxc7+ Kd7 11. Nxe6 Kxe6 12. a4 Bc5 13. c3 Bd6 14. Qb3+ Kd7 15. Qxb7+ Bc7 16. Qxa8 g6 17. Qf8 Nce7 18. Qg7 f5 19. a5 e4 20. Nd4 Nh6 21. f3 Rg8 22. Qxh6 Rh8 23. fxe4 fxe4 24. Qh3+ Kd8 25. Qe6 Nf5 26. Nc6# { White wins by checkmate. } 1-0
+
+
