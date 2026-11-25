@@ -10,33 +10,38 @@ from fastapi.responses import StreamingResponse
 from openai import OpenAIError
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..auth import current_user
 from ..chess_utils import position_at
-from ..coach import (build_messages, correction, display, fallback_text, llm_enabled,
-                     pop_sentences, stream_reply, validate)
+from ..coach import build_messages, correction, display, fallback_text, pop_sentences, stream_reply, validate
 from ..config import settings
-from ..db import SessionLocal
-from ..deps import get_engine, get_game, session_id
+from ..db import SessionLocal, get_db
+from ..deps import get_engine, get_game, link_game_to_user, session_id
 from ..engine import EngineManager
 from ..errors import ApiError
 from ..facts import build_facts, extract_whatif, norm
-from ..models import ChatMessage, CoachLog
+from ..models import AppUser, ChatMessage, CoachLog
+from ..usage import consume_question, llm_status, mark_llm_credits_exhausted, reserve_llm_tokens
 
 router = APIRouter(tags=["coach"])
 logger = logging.getLogger(__name__)
 
 QUICK = {
+    "threats": "What are the threats in this position?",
+    "plan": "What should I be planning to do?",
+    "who_better": "Who is better in this position, and why?",
     "explain_move": "Explain the last move: was it good or bad, and why?",
-    "plan": "What's a good plan for the side to move here?",
     "why_not_best": "Why was the engine's preferred move better than the move that was just played?",
 }
+RULE_ACTIONS = {"threats", "plan", "who_better"}
 
 
 class ChatIn(BaseModel):
     game_id: str
     ply: int | None = Field(None, ge=0)         # position = this many plies into the game (None = latest)
     question: str | None = Field(None, max_length=500)
-    action: Literal["explain_move", "plan", "why_not_best"] | None = None
+    action: Literal["threats", "plan", "who_better", "explain_move", "why_not_best"] | None = None
     level: Literal["beginner", "intermediate"] = "intermediate"
 
     @model_validator(mode="after")
@@ -51,34 +56,46 @@ def sse(event: str, data: dict) -> str:
 
 
 @router.get("/games/{game_id}/chat")
-async def get_thread(game_id: str, ply: int | None = None, sid: str = Depends(session_id)):
-    async with SessionLocal() as db:
-        g = await get_game(db, game_id, sid)
-        board, *_ = position_at(g.pgn, ply)
-        rows = (await db.execute(select(ChatMessage).where(
-            ChatMessage.game_id == g.id, ChatMessage.fen == board.epd()).order_by(ChatMessage.id))).scalars().all()
+async def get_thread(game_id: str, ply: int | None = None, sid: str = Depends(session_id),
+                     user: AppUser = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    g = await get_game(db, game_id, sid, user)
+    await link_game_to_user(db, g.id, user)
+    board, *_ = position_at(g.pgn, ply)
+    rows = (await db.execute(select(ChatMessage).where(
+        ChatMessage.game_id == g.id, ChatMessage.fen == board.epd()).order_by(ChatMessage.id))).scalars().all()
+    await db.commit()
     return [{"role": r.role, "content": r.content} for r in rows]
 
 
 @router.post("/chat")
-async def chat(body: ChatIn, sid: str = Depends(session_id), em: EngineManager = Depends(get_engine)):
+async def chat(body: ChatIn, sid: str = Depends(session_id), em: EngineManager = Depends(get_engine),
+               user: AppUser = Depends(current_user), db: AsyncSession = Depends(get_db)):
     t0 = time.monotonic()
-    async with SessionLocal() as db:
-        g = await get_game(db, body.game_id, sid)
-        board, prev, last, _ = position_at(g.pgn, body.ply)
-        epd = board.epd()
-        rows = (await db.execute(
-            select(ChatMessage).where(ChatMessage.game_id == g.id, ChatMessage.fen == epd)
-            .order_by(ChatMessage.id.desc()).limit(settings.chat_history_turns))).scalars().all()
+    g = await get_game(db, body.game_id, sid, user)
+    await link_game_to_user(db, g.id, user)
+    board, prev, last, _ = position_at(g.pgn, body.ply)
+    epd = board.epd()
+    rows = (await db.execute(
+        select(ChatMessage).where(ChatMessage.game_id == g.id, ChatMessage.fen == epd)
+        .order_by(ChatMessage.id.desc()).limit(settings.chat_history_turns))).scalars().all()
     history = [{"role": r.role, "content": r.content} for r in reversed(rows)]
     user_color = chess.WHITE if g.player_color == "white" else chess.BLACK
 
+    status = await llm_status(db)
+    if not status["available"] and body.action not in RULE_ACTIONS:
+        raise ApiError(
+            409,
+            "llm_unavailable",
+            "LLM replies are unavailable. Choose threats, planning, or who is better for an engine-based answer.",
+        )
     if body.action:
         if body.action != "plan" and last is None:
-            raise ApiError(422, "no_last_move", "There's no move to talk about yet")
+            if body.action in {"explain_move", "why_not_best"}:
+                raise ApiError(422, "no_last_move", "There's no move to talk about yet")
         question = QUICK[body.action]
     else:
         question = body.question.strip()
+    await consume_question(db, user)
 
     skip = {norm(prev.san(last))} if last is not None and prev is not None else set()
     whatif = extract_whatif(question, board, skip)
@@ -86,29 +103,35 @@ async def chat(body: ChatIn, sid: str = Depends(session_id), em: EngineManager =
     facts, allowed, mood = await build_facts(em, board, prev, last, user_color, whatif)
 
     return StreamingResponse(
-        _events(g.id, epd, question, facts, allowed, mood, history, body.level, t0),
+        _events(g.id, epd, question, facts, allowed, mood, history, body.level, t0,
+                body.action, status["reason"]),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 
-async def _events(game_id, epd, question, facts, allowed, mood, history, level, t0):
+async def _events(game_id, epd, question, facts, allowed, mood, history, level, t0, action, unavailable_reason):
     msgs = build_messages(facts, history, question, level)
     shown: list[str] = []
     attempts, fallback_reason, bad_moves, first_token_ms = 0, None, [], None
 
     try:
-        if not llm_enabled():
-            fallback_reason = "llm_disabled"
+        if unavailable_reason:
+            fallback_reason = unavailable_reason
         else:
             raw_bad: str = ""
             for attempt in (1, 2):
+                async with SessionLocal() as quota_db:
+                    max_tokens, budget_reason = await reserve_llm_tokens(quota_db)
+                if not max_tokens:
+                    fallback_reason = budget_reason or "llm_daily_limit"
+                    break
                 attempts = attempt
                 m = msgs if attempt == 1 else msgs + [
                     {"role": "assistant", "content": raw_bad},
                     {"role": "user", "content": correction(bad_moves)}]
                 shown, buf, raw, bad = [], "", "", []
-                async with aclosing(stream_reply(m)) as gen:
+                async with aclosing(stream_reply(m, max_tokens=max_tokens)) as gen:
                     async for tok in gen:
                         raw += tok
                         buf += tok
@@ -136,14 +159,26 @@ async def _events(game_id, epd, question, facts, allowed, mood, history, level, 
                     shown = []
             else:
                 fallback_reason = "validator"
-    except (OpenAIError, TimeoutError):
+    except (OpenAIError, TimeoutError) as exc:
         logger.exception("Groq chat request failed (model=%s, attempt=%d)", settings.groq_model, attempts)
-        fallback_reason = "llm_error"
+        detail = str(exc).lower()
+        if getattr(exc, "status_code", None) == 402 or any(
+            term in detail for term in ("insufficient_quota", "billing", "credit", "quota exceeded",
+                                        "payment required", "out of credits")
+        ):
+            async with SessionLocal() as quota_db:
+                await mark_llm_credits_exhausted(quota_db)
+            fallback_reason = "llm_credits_exhausted"
+        else:
+            fallback_reason = "llm_error"
 
     if fallback_reason:
         if shown:
             yield sse("replace", {"reason": fallback_reason})
-        text = fallback_text(facts, fallback_reason)
+        if action not in RULE_ACTIONS:
+            text = "No LLM response is available right now. Choose threats, planning, or who is better for an engine-based answer."
+        else:
+            text = fallback_text(facts, fallback_reason, action)
         shown = [text]
         yield sse("token", {"text": text})
 

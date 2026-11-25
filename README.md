@@ -12,6 +12,8 @@ The project is under active development. The evaluation results below describe t
 - **Chess coach:** Ask free-form questions or use prompts to explain the last move, ask for a plan, or compare the played move with the engine's choice. Beginner/intermediate coaching levels are available. Replies stream to the browser.
 - **Grounding and safeguards:** Stockfish-derived facts are passed to the coach; responses are checked for chess moves absent from those facts. The service can request a correction or fall back to a facts-only reply.
 - **Persistence:** Game records, chat, and cached analysis use SQLAlchemy with SQLite by default and PostgreSQL support through configuration.
+- **Accounts and usage controls:** Google sign-in is handled by Supabase; the FastAPI backend verifies Supabase JWTs with PyJWT. User records track questions and game results. Admins can manage unlimited Gmail accounts and optionally restrict access to that list.
+- **LLM controls:** Coaching is capped at 300 output tokens per completion and a configurable 10,000-token global daily reservation budget by default. Ordinary accounts may ask once per 10 minutes and five times per UTC day; unlimited Gmail accounts bypass that question quota. If LLM replies are unavailable, the coach offers only rule-based threats, planning, and who-is-better prompts.
 - **Evaluation tools:** Build PGN-derived test cases, run model responses, judge outputs, summarize runs, and compare automated faithfulness ratings with interactive human ratings.
 
 ## Evaluation priority
@@ -114,18 +116,20 @@ FastAPI backend
   ├─ coach: prompt construction, model streaming, move validation, correction/fallback
   └─ SQLAlchemy async persistence
           ├─ SQLite (default for local development)
-          └─ PostgreSQL (supported by DATABASE_URL)
+          └─ Supabase PostgreSQL (deployment)
 ```
 
-The frontend is in `frontend/`. It uses Next.js, React, `chess.js`, and `react-chessboard`; `NEXT_PUBLIC_API_URL` selects the backend URL. The backend is in `backend/app/`, with FastAPI routes in `backend/app/routes/`. Stockfish performs chess calculation; the language model is used to explain supplied facts rather than calculate moves. The backend calls the configured OpenAI-compatible API (Groq by default) for coaching.
+The frontend is in `frontend/`. It uses Next.js, React, `chess.js`, `react-chessboard`, and Supabase Auth; `NEXT_PUBLIC_API_URL` selects the backend URL. The backend is in `backend/app/`, with FastAPI routes in `backend/app/routes/`. Stockfish performs chess calculation; the language model is used to explain supplied facts rather than calculate moves. The backend calls the configured OpenAI-compatible API (Groq by default) for coaching.
 
 `backend/app/engine.py` owns Stockfish workers and an in-memory analysis cache. `analysis_service.py` also caches engine results in the database. The review endpoint creates an in-memory background job and the frontend polls for progress. Chat messages are streamed using Server-Sent Events and stored per game position.
 
-The backend Docker image installs Stockfish and runs one Uvicorn worker. `render.yaml` describes the backend Render service. Local frontend and backend development are separate processes.
+The backend Docker image installs Stockfish and runs one Uvicorn worker. `render.yaml` describes the backend Render service. Production setup for Supabase, Render, and Vercel is documented in [setup.md](./setup.md). Local frontend and backend development are separate processes.
 
 ## Local development
 
 Requirements: Python 3.11+ (the deployment image uses Python 3.12), Node.js/npm, and a Stockfish executable. The repository includes a Windows Stockfish binary under `backend/stockfish/`; configure its path for your machine.
+
+For the full local-first workflow—including Supabase Google OAuth, environment files, launching both services, and a smoke-test checklist—follow [setup.md](./setup.md#2-test-locally-before-deploying) before deploying.
 
 From the repository root, create a Python environment and install backend dependencies:
 
@@ -141,13 +145,18 @@ STOCKFISH_PATH=stockfish/stockfish-windows-x86-64-universal.exe
 DATABASE_URL=sqlite+aiosqlite:///./chessbuddy.db
 GROQ_API_KEY=your-key
 GROQ_MODEL=your-model
+SUPABASE_URL=https://your-project-ref.supabase.co
+# Only for Supabase projects that use HS256 JWT signing:
+SUPABASE_JWT_SECRET=your-project-jwt-secret
+LLM_MAX_OUTPUT_TOKENS=300
+LLM_DAILY_TOKEN_LIMIT=10000
 ```
 
 Keep real credentials local; do not commit them. The backend loads `.env` relative to its working directory, so start it from `backend/`:
 
 ```powershell
 Set-Location backend
-..\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 In another terminal, install and start the frontend:
@@ -158,7 +167,7 @@ npm install
 npm run dev
 ```
 
-If needed, set `NEXT_PUBLIC_API_URL=http://localhost:8000` in `frontend/.env.local`. Open `http://localhost:3000`. The backend health endpoint is `http://localhost:8000/health`.
+Set `NEXT_PUBLIC_API_URL=http://localhost:8000`, `NEXT_PUBLIC_SUPABASE_URL`, and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in `frontend/.env.local` to use Google sign-in locally. Configure the local callback URL in Supabase as described in [setup.md](./setup.md). Open `http://localhost:3000`. The backend health endpoint is `http://localhost:8000/health`.
 
 ## Tests and checks
 

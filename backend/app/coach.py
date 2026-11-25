@@ -64,9 +64,10 @@ def _get_client() -> AsyncOpenAI:
     return _client
 
 
-async def stream_reply(messages: list[dict]):
+async def stream_reply(messages: list[dict], max_tokens: int):
     stream = await _get_client().chat.completions.create(
-        model=settings.groq_model, messages=messages, stream=True, max_tokens=500, temperature=0.3)
+        model=settings.groq_model, messages=messages, stream=True,
+        max_tokens=min(max_tokens, settings.llm_max_output_tokens), temperature=0.3)
     try:
         async for chunk in stream:
             if chunk.choices and chunk.choices[0].delta.content:
@@ -86,11 +87,33 @@ def correction(bad: list[str]) -> str:
             "Rewrite it using only moves listed in the FACTS, with every move in [[ ]].")
 
 
-def fallback_text(facts: dict, reason: str) -> str:
+def fallback_text(facts: dict, reason: str, action: str | None = None) -> str:
     intro = {"llm_error": "The coach can't answer right now, so here's what the engine says. ",
-             "llm_disabled": "The coach is switched off, so here's what the engine says. ",
+             "llm_disabled": "LLM coaching isn't configured, so here's what the engine says. ",
+             "llm_daily_limit": "No LLM response is available because today's LLM token budget is exhausted. This is a rule-based answer. ",
+             "llm_credits_exhausted": "No LLM response is available because today's LLM credits are exhausted. This is a rule-based answer. ",
              "validator": "I couldn't phrase that safely, so here are the engine's facts. "}.get(reason, "")
     e = facts["eval"]
+    if action == "threats":
+        pieces = facts["hanging"]
+        details = "; ".join(
+            f"{item['color']} {item['piece']} on {item['square']} is {item['reason']}" for item in pieces
+        )
+        answer = f"Threats: {details}." if details else "Threats: the engine facts show no loose pieces under attack."
+        checks = facts["checks_in_lines"]
+        if checks:
+            answer += " Candidate checking moves: " + ", ".join(checks) + "."
+        return intro + answer
+    if action == "plan":
+        line = facts["top_lines"][0]["moves"] if facts["top_lines"] else []
+        if line:
+            return intro + f"Planning idea for {facts['side_to_move']}: follow the engine's candidate line " + " ".join(line[:6]) + "."
+        return intro + f"The engine has no candidate line for {facts['side_to_move']} in this position."
+    if action == "who_better":
+        answer = f"{e['summary'].capitalize()} ({e['pawns_white_pov']:+.2f} pawns from White's point of view)."
+        if e["mate_in"] is not None:
+            answer += f" The engine sees a forced mate in {abs(e['mate_in'])}."
+        return intro + answer
     parts = [f"{e['summary'].capitalize()} ({e['pawns_white_pov']:+.2f} pawns, White's view)."]
     if lm := facts.get("last_move"):
         s = f"The last move, {lm['san']}, was {lm['class']} (win chance dropped {lm['win_drop']} points)."

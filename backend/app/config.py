@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     groq_base_url: str = "https://api.groq.com/openai/v1"
     chat_history_turns: int = 6
     facts_depth: int = 14               # lower to 10-12 on Starter if first-token latency hurts
+    supabase_url: str = ""
+    supabase_jwt_secret: str = ""
+    llm_max_output_tokens: int = 300
+    llm_daily_token_limit: int = 10_000
 
     @property
     def origins(self) -> list[str]:

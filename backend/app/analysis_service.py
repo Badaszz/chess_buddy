@@ -2,7 +2,7 @@ import hashlib
 
 import chess
 
-from .db import SessionLocal
+from .db import SessionLocal, insert_if_absent
 from .engine import NORMAL, EngineManager
 from .models import AnalysisCache
 
@@ -19,10 +19,12 @@ async def analysis(em: EngineManager, board: chess.Board, depth: int = 14,
         em.store(board, depth, multipv, row.result_json)
         return row.result_json
     res = await em.analyse_pos(board, depth, multipv, priority)
-    try:
-        async with SessionLocal() as db:
-            await db.merge(AnalysisCache(fen_hash=key, depth=depth, multipv=multipv, result_json=res))
-            await db.commit()
-    except Exception:
-        pass            # a concurrent writer beat us to it; harmless
+    async with SessionLocal() as db:
+        await db.execute(insert_if_absent(
+            db,
+            AnalysisCache,
+            {"fen_hash": key, "depth": depth, "multipv": multipv, "result_json": res},
+            ["fen_hash", "depth", "multipv"],
+        ))
+        await db.commit()
     return res

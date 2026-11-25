@@ -7,3 +7,4 @@ asyncpg
 aiosqlite
 openai
 httpx
+PyJWT[crypto]

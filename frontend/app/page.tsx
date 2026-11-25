@@ -3,11 +3,14 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Chess, type Square } from "chess.js";
 import { Chessboard } from "react-chessboard";
+import Image from "next/image";
 import { api, describeError, type Analysis, type GamePayload, type Mood, type ReviewResult, type Strength } from "@/lib/api";
 import { CoachAvatar } from "@/components/CoachAvatar";
+import { AuthPanel } from "@/components/AuthPanel";
 import { Chat } from "@/components/Chat";
 import { EvalBar } from "@/components/EvalBar";
 import { EvalGraph } from "@/components/EvalGraph";
+import { useAuth } from "@/lib/auth";
 
 const STRENGTHS: Strength[] = ["beginner", "casual", "club", "advanced", "max"];
 const CLASS_COLOR: Record<string, string> = {
@@ -15,6 +18,7 @@ const CLASS_COLOR: Record<string, string> = {
 };
 
 export default function Home() {
+  const { session } = useAuth();
   const [game, setGame] = useState<GamePayload | null>(null);
   const [fen, setFen] = useState(new Chess().fen());
   const [color, setColor] = useState<"white" | "black" | "random">("white");
@@ -68,7 +72,7 @@ export default function Home() {
       } catch { /* eval bar is non-critical */ }
     }, 150);
     return () => clearTimeout(t);
-  }, [shownFen, busy, game?.game_id, review]);
+  }, [shownFen, busy, game, review]);
 
   // arrow keys step through the review
   useEffect(() => {
@@ -160,7 +164,21 @@ export default function Home() {
   const arrows = (bestArrow ? [[bestArrow.slice(0, 2), bestArrow.slice(2, 4), "rgb(0,160,0)"]] : []) as [Square, Square, string][];
 
   return (
-    <main className="app-shell mx-auto flex min-h-screen max-w-5xl flex-col gap-4 p-4 md:flex-row">
+    <main className="app-shell mx-auto flex min-h-screen max-w-5xl flex-wrap flex-col gap-4 p-4 md:flex-row">
+      <header className="flex w-full items-center gap-3">
+        <Image
+          src="/badasz.png"
+          alt="Badasz logo"
+          width={72}
+          height={46}
+          className="h-10 w-auto object-contain"
+          priority
+        />
+        <div>
+          <h1 className="text-xl font-bold leading-tight">Chess Buddy</h1>
+          <p className="text-sm text-neutral-600">by Badasz</p>
+        </div>
+      </header>
       {/* board column */}
       <div className="flex w-full flex-col gap-2 md:w-[520px]">
         <div className="flex items-center gap-2">
@@ -214,6 +232,7 @@ export default function Home() {
 
       {/* side panel */}
       <div className="flex flex-1 flex-col gap-3">
+        <AuthPanel />
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <select value={color} onChange={(e) => setColor(e.target.value as typeof color)} className="blue-control p-1">
             <option value="white">White</option><option value="black">Black</option><option value="random">Random</option>
@@ -238,7 +257,10 @@ export default function Home() {
         )}
 
         {game && (
-          <Chat gameId={game.game_id} ply={review ? reviewPly : game.moves.length} onMood={setMood} />
+          session
+            ? <Chat key={`${game.game_id}:${review ? reviewPly : game.moves.length}`}
+                    gameId={game.game_id} ply={review ? reviewPly : game.moves.length} onMood={setMood} />
+            : <p className="chat-panel p-4 text-sm text-blue-950">Sign in with Google to unlock position-aware coaching.</p>
         )}
 
         {/* top engine lines */}

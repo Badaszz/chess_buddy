@@ -1,6 +1,6 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text, Boolean
+from sqlalchemy import JSON, Date, DateTime, ForeignKey, Integer, String, Text, Boolean
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -17,6 +17,50 @@ class SessionRow(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)  # for 30-day retention
+
+
+class AppUser(Base):
+    __tablename__ = "users"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # Supabase auth user ID
+    email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class AdminSettings(Base):
+    __tablename__ = "admin_settings"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    allowlist_only: Mapped[bool] = mapped_column(Boolean, default=False)
+    admin_user_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class AllowedEmail(Base):
+    __tablename__ = "allowed_emails"
+    email: Mapped[str] = mapped_column(String(320), primary_key=True)
+    added_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class UserGame(Base):
+    __tablename__ = "user_games"
+    game_id: Mapped[str] = mapped_column(ForeignKey("games.id"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class QuestionEvent(Base):
+    __tablename__ = "question_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+
+class LLMDailyUsage(Base):
+    __tablename__ = "llm_daily_usage"
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    tokens_reserved: Mapped[int] = mapped_column(Integer, default=0)
+    credits_exhausted: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class Game(Base):

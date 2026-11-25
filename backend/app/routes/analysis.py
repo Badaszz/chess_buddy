@@ -8,12 +8,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..analysis_service import analysis
+from ..auth import optional_current_user
 from ..chess_utils import parse_fen
 from ..config import settings
 from ..db import get_db
-from ..deps import get_engine, get_game, session_id
+from ..deps import get_engine, get_game, link_game_to_user, session_id
 from ..engine import LOW, NORMAL, EngineManager
 from ..errors import ApiError
+from ..models import AppUser
 from ..scoring import classify, move_accuracy, pov_wp
 
 router = APIRouter(tags=["analysis"])
@@ -28,7 +30,8 @@ class AnalyzeIn(BaseModel):
 
 
 @router.post("/analyze")
-async def analyze(body: AnalyzeIn, sid: str = Depends(session_id), em: EngineManager = Depends(get_engine)):
+async def analyze(body: AnalyzeIn, sid: str = Depends(session_id), em: EngineManager = Depends(get_engine),
+                  _: AppUser | None = Depends(optional_current_user)):
     board = parse_fen(body.fen)
     return await analysis(em, board, body.depth, body.multipv, NORMAL)
 
@@ -79,8 +82,11 @@ async def run_review(job_id: str, em: EngineManager, pgn: str):
 
 @router.post("/games/{game_id}/review", status_code=202)
 async def start_review(game_id: str, sid: str = Depends(session_id),
-                       db: AsyncSession = Depends(get_db), em: EngineManager = Depends(get_engine)):
-    g = await get_game(db, game_id, sid)
+                       db: AsyncSession = Depends(get_db), em: EngineManager = Depends(get_engine),
+                       user: AppUser | None = Depends(optional_current_user)):
+    g = await get_game(db, game_id, sid, user)
+    await link_game_to_user(db, g.id, user)
+    await db.commit()
     if " 1." not in g.pgn and "1." not in g.pgn:
         raise ApiError(422, "empty_game", "Play a few moves first")
     job_id = uuid.uuid4().hex
@@ -92,7 +98,8 @@ async def start_review(game_id: str, sid: str = Depends(session_id),
 
 
 @router.get("/jobs/{job_id}")
-async def get_job(job_id: str, sid: str = Depends(session_id)):
+async def get_job(job_id: str, sid: str = Depends(session_id),
+                  _: AppUser | None = Depends(optional_current_user)):
     job = JOBS.get(job_id)
     if job is None or job["sid"] != sid:
         raise ApiError(404, "not_found", "Job not found")

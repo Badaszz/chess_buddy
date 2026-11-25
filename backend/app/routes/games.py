@@ -9,12 +9,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..chess_utils import board_from_pgn, pgn_from_board, san_list, status_of
+from ..auth import optional_current_user
 from ..config import settings
 from ..db import get_db
-from ..deps import get_engine, get_game, session_id, touch_session
+from ..deps import get_engine, get_game, link_game_to_user, session_id, touch_session
 from ..engine import HIGH, LOW, EngineManager
 from ..errors import ApiError
-from ..models import Game
+from ..models import AppUser, Game
 from ..scoring import classify, pick_mood, pov_wp
 
 router = APIRouter(prefix="/games", tags=["games"])
@@ -62,7 +63,8 @@ async def _warm(em: EngineManager, board: chess.Board):
 
 @router.post("")
 async def create_game(body: CreateGame, sid: str = Depends(session_id),
-                      db: AsyncSession = Depends(get_db), em: EngineManager = Depends(get_engine)):
+                      db: AsyncSession = Depends(get_db), em: EngineManager = Depends(get_engine),
+                      user: AppUser | None = Depends(optional_current_user)):
     await touch_session(db, sid)
     color = random.choice(["white", "black"]) if body.color == "random" else body.color
     board, engine_move = chess.Board(), None
@@ -73,20 +75,27 @@ async def create_game(body: CreateGame, sid: str = Depends(session_id),
     g = Game(id=uuid.uuid4().hex, session_id=sid, player_color=color, strength=body.strength,
              pgn=pgn_from_board(board, color), status="ongoing")
     db.add(g)
+    await db.flush()
+    await link_game_to_user(db, g.id, user)
     await db.commit()
     return payload(g, board, engine_move=engine_move)
 
 
 @router.get("/{game_id}")
-async def load_game(game_id: str, sid: str = Depends(session_id), db: AsyncSession = Depends(get_db)):
-    g = await get_game(db, game_id, sid)
+async def load_game(game_id: str, sid: str = Depends(session_id), db: AsyncSession = Depends(get_db),
+                    user: AppUser | None = Depends(optional_current_user)):
+    g = await get_game(db, game_id, sid, user)
+    await link_game_to_user(db, g.id, user)
+    await db.commit()
     return payload(g, board_from_pgn(g.pgn))
 
 
 @router.post("/{game_id}/move")
 async def play_move(game_id: str, body: MoveIn, sid: str = Depends(session_id),
-                    db: AsyncSession = Depends(get_db), em: EngineManager = Depends(get_engine)):
-    g = await get_game(db, game_id, sid)
+                    db: AsyncSession = Depends(get_db), em: EngineManager = Depends(get_engine),
+                    user: AppUser | None = Depends(optional_current_user)):
+    g = await get_game(db, game_id, sid, user, lock=True)
+    await link_game_to_user(db, g.id, user)
     if g.status != "ongoing":
         raise ApiError(409, "game_over", "This game is already over")
     board, uc = board_from_pgn(g.pgn), user_color(g)
@@ -126,8 +135,10 @@ async def play_move(game_id: str, body: MoveIn, sid: str = Depends(session_id),
 
 
 @router.post("/{game_id}/resign")
-async def resign(game_id: str, sid: str = Depends(session_id), db: AsyncSession = Depends(get_db)):
-    g = await get_game(db, game_id, sid)
+async def resign(game_id: str, sid: str = Depends(session_id), db: AsyncSession = Depends(get_db),
+                 user: AppUser | None = Depends(optional_current_user)):
+    g = await get_game(db, game_id, sid, user, lock=True)
+    await link_game_to_user(db, g.id, user)
     if g.status != "ongoing":
         raise ApiError(409, "game_over", "This game is already over")
     board = board_from_pgn(g.pgn)
@@ -139,8 +150,10 @@ async def resign(game_id: str, sid: str = Depends(session_id), db: AsyncSession 
 
 
 @router.post("/{game_id}/takeback")
-async def takeback(game_id: str, sid: str = Depends(session_id), db: AsyncSession = Depends(get_db)):
-    g = await get_game(db, game_id, sid)
+async def takeback(game_id: str, sid: str = Depends(session_id), db: AsyncSession = Depends(get_db),
+                   user: AppUser | None = Depends(optional_current_user)):
+    g = await get_game(db, game_id, sid, user, lock=True)
+    await link_game_to_user(db, g.id, user)
     if g.status == "resigned":
         raise ApiError(409, "game_over", "Can't take back a resigned game")
     board = board_from_pgn(g.pgn)

@@ -10,6 +10,10 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_JWT_SECRET
+        sync: false          # only required when the project uses HS256 signing
       - key: ALLOWED_ORIGINS
         sync: false          # https://your-app.vercel.app
       - key: ALLOWED_ORIGIN_REGEX
@@ -24,3 +28,7 @@ services:
         sync: false
       - key: COACH_ENABLED
         value: "true"
+      - key: LLM_MAX_OUTPUT_TOKENS
+        value: "300"
+      - key: LLM_DAILY_TOKEN_LIMIT
+        value: "10000"

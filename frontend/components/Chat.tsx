@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { api, describeError } from "@/lib/api";
+import { ApiError, api, describeError, type Account } from "@/lib/api";
 import { streamChat, type ChatRequest } from "@/lib/sse";
 import type { Mood } from "@/lib/avatarPack";
 import { CoachAvatar } from "./CoachAvatar";
@@ -9,9 +9,9 @@ import { CoachAvatar } from "./CoachAvatar";
 interface Msg { role: "user" | "assistant"; text: string; mood?: string }
 type Action = NonNullable<ChatRequest["action"]>;
 const ACTIONS: { id: Action; label: string }[] = [
-  { id: "explain_move", label: "Explain this move" },
-  { id: "plan", label: "What's the plan?" },
-  { id: "why_not_best", label: "Why not the engine's choice?" },
+  { id: "threats", label: "What are the threats?" },
+  { id: "plan", label: "What should I plan?" },
+  { id: "who_better", label: "Who is better, and why?" },
 ];
 
 export function Chat({ gameId, ply, onMood }: { gameId: string; ply: number; onMood: (m: Mood) => void }) {
@@ -20,18 +20,22 @@ export function Chat({ gameId, ply, onMood }: { gameId: string; ply: number; onM
   const [streaming, setStreaming] = useState(false);
   const [level, setLevel] = useState<"beginner" | "intermediate">("intermediate");
   const [error, setError] = useState<string | null>(null);
+  const [account, setAccount] = useState<Account | null>(null);
+  const [unavailableReason, setUnavailableReason] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
 
   // the thread is bound to the selected position
   useEffect(() => {
-    abort.current?.abort();
+    api.account().then(setAccount).catch((e) => setError(describeError(e)));
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
-    setMsgs([]); setError(null); setStreaming(false);
     api.thread(gameId, ply)
       .then((rows) => { if (!cancelled) setMsgs(rows.map((r) => ({ role: r.role as Msg["role"], text: r.content }))); })
-      .catch(() => {});
-    return () => { cancelled = true; };
+      .catch((e) => { if (!cancelled) setError(describeError(e)); });
+    return () => { cancelled = true; abort.current?.abort(); };
   }, [gameId, ply]);
 
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs]);
@@ -50,15 +54,25 @@ export function Chat({ gameId, ply, onMood }: { gameId: string; ply: number; onM
       await streamChat({ game_id: gameId, ply, level, ...q }, {
         onToken: (t) => patchLast((m) => ({ ...m, text: m.text + t })),
         onReplace: () => patchLast((m) => ({ ...m, text: "" })),
-        onDone: (d) => { patchLast((m) => ({ ...m, mood: d.coach_mood })); onMood(d.coach_mood as Mood); },
+        onDone: (d) => {
+          patchLast((m) => ({ ...m, mood: d.coach_mood }));
+          onMood(d.coach_mood as Mood);
+          setUnavailableReason(d.fallback_reason);
+          api.account().then(setAccount).catch((e) => setError(describeError(e)));
+        },
       }, ctl.signal);
     } catch (e) {
       if ((e as Error).name !== "AbortError") {
+        if (e instanceof ApiError && e.code === "llm_unavailable")
+          api.account().then(setAccount).catch((refreshError) => setError(describeError(refreshError)));
         setError(describeError(e));
         setMsgs((m) => m.slice(0, -1));       // drop the empty assistant bubble
       }
     } finally { setStreaming(false); }
   };
+
+  const llmReason = unavailableReason
+    ?? (account && !account.llm.available ? account.llm.reason ?? "llm_disabled" : null);
 
   return (
     <section className="chat-panel flex flex-col gap-3 p-4 text-sm">
@@ -71,6 +85,15 @@ export function Chat({ gameId, ply, onMood }: { gameId: string; ply: number; onM
           <option value="intermediate">Intermediate</option><option value="beginner">Beginner</option>
         </select>
       </div>
+      {llmReason && (
+        <p className="rounded bg-amber-50 p-2 text-xs text-amber-900">
+          No LLM response is available{llmReason === "llm_credits_exhausted"
+            ? " because today's provider credits are exhausted."
+            : llmReason === "llm_daily_limit"
+              ? " because today's LLM token budget is exhausted."
+              : "."} Choose one of the engine-based options below; replies use rules and engine facts only.
+        </p>
+      )}
       <div className="flex flex-wrap gap-1">
         {ACTIONS.map((a) => (
           <button key={a.id} disabled={streaming} onClick={() => ask({ action: a.id })}
@@ -90,12 +113,14 @@ export function Chat({ gameId, ply, onMood }: { gameId: string; ply: number; onM
         <div ref={bottom} />
       </div>
       {error && <p className="text-red-600">{error}</p>}
-      <form onSubmit={(e) => { e.preventDefault(); const q = input.trim(); if (q) { setInput(""); void ask({ question: q }); } }}
-            className="flex gap-2">
-        <input value={input} onChange={(e) => setInput(e.target.value)} maxLength={500} placeholder="Ask the coach…"
-               className="chat-input min-w-0 flex-1 px-3 py-2" />
-        <button disabled={streaming} className="blue-primary px-4 disabled:opacity-50">Ask</button>
-      </form>
+      {account?.llm.available && !unavailableReason && (
+        <form onSubmit={(e) => { e.preventDefault(); const q = input.trim(); if (q) { setInput(""); void ask({ question: q }); } }}
+              className="flex gap-2">
+          <input value={input} onChange={(e) => setInput(e.target.value)} maxLength={500} placeholder="Ask the coach…"
+                 className="chat-input min-w-0 flex-1 px-3 py-2" />
+          <button disabled={streaming} className="blue-primary px-4 disabled:opacity-50">Ask</button>
+        </form>
+      )}
     </section>
   );
 }
