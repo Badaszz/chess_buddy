@@ -23,7 +23,7 @@ export function Chat({ gameId, ply, onMood }: { gameId: string; ply: number; onM
   const [account, setAccount] = useState<Account | null>(null);
   const [unavailableReason, setUnavailableReason] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
-  const bottom = useRef<HTMLDivElement>(null);
+  const history = useRef<HTMLDivElement>(null);
 
   // the thread is bound to the selected position
   useEffect(() => {
@@ -38,7 +38,10 @@ export function Chat({ gameId, ply, onMood }: { gameId: string; ply: number; onM
     return () => { cancelled = true; abort.current?.abort(); };
   }, [gameId, ply]);
 
-  useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs]);
+  useEffect(() => {
+    const element = history.current;
+    element?.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
+  }, [msgs]);
 
   const patchLast = (fn: (m: Msg) => Msg) =>
     setMsgs((all) => { const c = [...all]; c[c.length - 1] = fn(c[c.length - 1]); return c; });
@@ -100,7 +103,7 @@ export function Chat({ gameId, ply, onMood }: { gameId: string; ply: number; onM
                   className="chat-action px-2 py-1 text-xs disabled:opacity-50">{a.label}</button>
         ))}
       </div>
-      <div className="chat-history flex flex-col gap-2 p-3">
+      <div ref={history} className="chat-history flex flex-col gap-2 p-3">
         {msgs.length === 0 && <p className="chat-empty p-3">Ask about this position, or try one of the quick prompts.</p>}
         {msgs.map((m, i) => (
           <div key={i} className={`flex gap-2 ${m.role === "user" ? "justify-end" : ""}`}>
@@ -110,7 +113,6 @@ export function Chat({ gameId, ply, onMood }: { gameId: string; ply: number; onM
             </div>
           </div>
         ))}
-        <div ref={bottom} />
       </div>
       {error && <p className="text-red-600">{error}</p>}
       {account?.llm.available && !unavailableReason && (
